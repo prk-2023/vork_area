@@ -1,0 +1,44 @@
+FROM docker.io/library/debian:bookworm-slim
+
+# curl/tar/unzip/gzip are needed by the installer; git/ripgrep by the agent;
+# build tools for Rust. nodejs/npm are dropped because the v2 CLI ships as a
+# platform binary. Re-add them if your LSP servers or MCP tools need Node.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates git build-essential pkg-config libssl-dev \
+      curl tar unzip gzip ripgrep less \
+    && rm -rf /var/lib/apt/lists/*
+
+# Optional: corporate CA (place corp-ca.crt next to this file)
+# COPY corp-ca.crt /usr/local/share/ca-certificates/corp-ca.crt
+# RUN update-ca-certificates
+
+# ---- opencode: pinned, installed as root, copied to a root-owned path ----
+# Find your version with `opencode --version` on a machine that has it,
+# or from the project's releases page.
+ARG OPENCODE_VERSION=CHANGE_ME
+# Optional: sha256 of the installer script you reviewed (leave empty to skip)
+ARG INSTALLER_SHA256=
+RUN set -eux; \
+    curl -fsSL https://opencode.ai/v2/install -o /tmp/opencode-install.sh; \
+    if [ -n "${INSTALLER_SHA256}" ]; then \
+      echo "${INSTALLER_SHA256}  /tmp/opencode-install.sh" | sha256sum -c -; \
+    fi; \
+    bash /tmp/opencode-install.sh --version "${OPENCODE_VERSION}" --no-modify-path; \
+    BIN="$(find /root/.opencode -type f -name opencode | head -n1)"; \
+    install -m 0755 "$BIN" /usr/local/bin/opencode; \
+    rm -rf /root/.opencode /root/.cache /tmp/opencode-install.sh; \
+    opencode --version
+
+# Self-update can't write to /usr/local at runtime anyway; also disable it
+# explicitly (verify the exact variable/config key in the opencode docs).
+ENV OPENCODE_DISABLE_AUTOUPDATE=1
+
+ENV HOME=/home/agent \
+    RUSTUP_HOME=/rustup \
+    CARGO_HOME=/cargo \
+    CARGO_TARGET_DIR=/target \
+    PATH=/cargo/bin:/usr/local/bin:/usr/bin:/bin
+    # Prefer pinning the toolchain with RUSTUP_TOOLCHAIN (run `rustup toolchain list`)
+    # instead of hardcoding its directory in PATH:
+    # RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu
+WORKDIR /work
