@@ -1,15 +1,24 @@
 # RDMA:
 
-Remote DMA: A specialized networking technology that allows computers to exchange data directly 
-between there application memories over a network without involving either CPU/OS or cache. 
+> **Review / errata notice:** Parts of this document were assembled from AI-generated explanations. The
+> content is useful as a learning draft, but technical claims should be treated as **requiring
+> verification** against the target NIC, firmware, driver/rdma-core/kernel, switch fabric, and vendor
+> documentation. See [Errata & Verification Notes](#errata--verification-notes) for known corrections and
+> items needing verification.
+
+**Remote DMA**: A specialized networking technology that allows computers to exchange data directly
+between their application memories over a network without involving the remote CPU or the OS
+network stack on the data path. *(See Errata: cache/coherency.)*
 
 **How RDMA Works**:
 
 - **kernel bypass**: Data moves straight from application space to the network card, skipping OS's 
   software layer and network stack.
   
-- **Zero-Copy**: The NIC transfers bytes directly from sender's memory to the receiver's memory, 
-  eliminating intermediate copying steps.
+- **Zero-Copy**: The NIC transfers bytes directly from sender's registered memory to the receiver's
+  registered memory, eliminating software copies through kernel/socket buffers. **Data still crosses
+  PCIe and the network, and the sender's NIC still reads payload from RAM via DMA unless the send
+  is inlined**. *(See Errata.)*
   
 - **No CPU interruptions**: The main processor is left free to focus 100% of its resources on 
   computing tasks rather then processing network pkts. 
@@ -20,7 +29,7 @@ between there application memories over a network without involving either CPU/O
 - High Throughput: Maximizes available network bandwidth for massive data streams.
 - High Efficiency: Consumes almost zero CPU overhead during transfers.
 
-RDMA defines How the two RDMA NICs communicate, but the bits still require a physical network. 
+**RDMA** defines How the two **RDMA NICs** communicate, but the bits still require a physical network. 
 There are several possible networks:
 
 ```text 
@@ -30,12 +39,14 @@ There are several possible networks:
     ├── RoCE
     └── iWARP
 ```
+
 => RDMA is like language
 => IB, RoCE, iWARP are different services that deliver messages in that language. 
 
 **Common Standards and Use cases**
-- InfiniBand: A native HW technology built entirely for high-performance computing (HPC) and RDMA.
-- RoCEv2 (RDMA over Converged Ethernet): Encapsulates RDMA inside standard UDP/IP packets so it can run 
+
+- **InfiniBand**: A native HW technology built entirely for high-performance computing (HPC) and RDMA.
+- **RoCEv2** (RDMA over Converged Ethernet): Encapsulates RDMA inside standard UDP/IP packets so it can run 
   across typical enterprise data center Ethernet switches.
 - AI & Machine Learning: Widely used to move massive datasets quickly between high-powered GPUs during
   multi-node AI training. 
@@ -580,7 +591,9 @@ Now the RNIC has an internal table like this:
 | --------------- | ------ | ---------- |
 | 0x10000000      | 4096   | 0xABCD1234 |
 
-This table exists **inside the RNIC driver/hardware**.
+This table exists **inside the RNIC** as a memory-translation table (in mlx5 terms, the
+MTT/MPT — memory translation table / memory protection table), programmed by the driver
+at registration time.
 
 ---
 
@@ -712,7 +725,7 @@ It constructs an RDMA message.
 Conceptually:
 
 ```text
-    RDMA Header
+    BTH + RETH (conceptual)
     Opcode = WRITE
     Remote Address = 0x10000000
     rkey = 0xABCD1234
@@ -732,15 +745,17 @@ For **RoCE v2**, the packet on the wire looks roughly like this:
     +---------------------+
     | IP Header           |
     +---------------------+
-    | UDP Header          |
+    | UDP Header (4791)   |
     +---------------------+
-    | IB Transport Header |
+    | BTH                 |  <- IB Base Transport Header: opcode, Dest QP, PSN
     +---------------------+
-    | RDMA Header         |
+    | RETH / ImmDt / ...  |  <- extended transport header(s), only when the opcode needs them
     +---------------------+
     | User Data           |
     +---------------------+
-    | CRC                 |
+    | ICRC                |  <- 32-bit invariant CRC over IB headers + payload
+    +---------------------+
+    | Ethernet FCS        |  <- added/checked by Ethernet, usually stripped by the NIC
     +---------------------+
 ```
 
@@ -1301,8 +1316,9 @@ When you call a function such as:
     ibv_post_send(qp, &wr);
 ```
 the library is not sending a network packet. It is writing a new **Work Queue Element** into the 
-Send Queue in memory and notifying the RNIC (often via a lightweight "doorbell" register write over 
-PCIe) that new work is available.
+Send Queue in memory and notifying the RNIC (a lightweight "doorbell" write to a NIC
+user-access register over PCIe — on Mellanox this is the BlueFlame/DDM path) that new
+work is available.
 
 From there, the RNIC takes over:
 
@@ -1634,10 +1650,16 @@ If packet 103 arrives first:
     103
 ```
 
-The RNIC knows something is wrong.
+The RNIC knows something is wrong — and for RC this is not a silent discard. It reports a
+sequence error to the sender (a NAK), and the sender retransmits from the missing packet
+(go-back-N). This is exactly why the fabric must avoid loss: every hole forces a
+retransmission of everything after it.
 
-Reliable Connection (RC) transport uses these sequence numbers to detect loss, duplicates, 
+Reliable Connection (RC) transport uses these sequence numbers to detect loss, duplicates,
 and ordering issues, much like TCP does, but the processing is performed by the RNIC hardware.
+Two related events live here too: RNR (Receiver Not Ready), when the peer has no posted
+Receive WR, and transport timeout, which tears the QP down into ERROR once the retry
+counters are exhausted.
 
 ---
 
@@ -1826,7 +1848,11 @@ The RNIC begins moving data.
 
 This is another important point.
 
-The **RNIC does not change QP states automatically**. The application (through the RDMA verbs library) explicitly requests each transition.
+The **RNIC does not move a QP through INIT → RTR → RTS on its own**. The application
+(through the RDMA verbs library, or through `rdma_cm` in the kernel) requests each
+transition. Two exceptions matter in practice: the NIC *does* move a QP to ERROR
+automatically on a fatal error, and when you use `rdma_cm` those transitions are driven
+for you below the application rather than by hand.
 
 A typical sequence in code looks like this:
 
@@ -2385,15 +2411,16 @@ Create QP                      Create QP
 
 RESET                          RESET
 
-INIT                           INIT
-
-Resolve Address
+Resolve Address / Route
 
 ----------------------------->
 
 Exchange RDMA Information
+(QPN, PSN, GID/LID, rkey, addr)
 
 <---------------------------->
+
+INIT                           INIT
 
 RTR                            RTR
 
@@ -2405,6 +2432,11 @@ RDMA WRITE
 
 Completion
 ```
+
+> **API note:** with `rdma_cm` the order is typically `rdma_resolve_addr` →
+> `rdma_resolve_route` → `rdma_connect`/`rdma_accept`, and the library drives
+> INIT → RTR → RTS internally. The hand-rolled version above (create QP, exchange,
+> `ibv_modify_qp`) is what you do only when bypassing `rdma_cm`.
 
 Notice:
 
@@ -4440,11 +4472,11 @@ They are very different.
 
 # Type 1 Memory Window
 
-Type 1 is the older and simpler model.
+Type 1 is the simpler model.
 
 Characteristics:
 
-* Bound explicitly by the local application.
+* Bound only by the **local** node.
 * Associated with a specific MR.
 * Access controlled by the local side.
 
@@ -4476,11 +4508,15 @@ The local application controls:
 
 # Type 2 Memory Window
 
-Type 2 is more flexible.
+Type 2 is more flexible, but much less widely implemented.
 
 The important difference:
 
-> The remote side can be involved in rebinding.
+> The remote peer can bind and invalidate the MW over an established RC connection.
+
+A Type 2 MW is bound/invalidated by a work request on the **remote** QP, which lets a
+receiver hand the sender a fresh rkey for each incoming buffer without any local CPU
+involvement on the receiver.
 
 A Type 2 MW can be:
 
@@ -4511,6 +4547,11 @@ Bind MW operation
 ```
 
 This allows more flexible remote memory management.
+
+**Practical warning:** Type 2 MW support is vendor-dependent and often absent. Many
+production NICs (including common Mellanox/NVIDIA parts) do not implement it, and some do
+not support MWs at all. Confirm support on your specific hardware before designing around
+MWs; otherwise use separate MRs or fixed buffer pools with exchanged rkeys. *(See Errata.)*
 
 ---
 
@@ -5508,6 +5549,15 @@ performed atomically.
 
 ---
 
+Constraints worth knowing (they bite people):
+
+* Atomics are **64-bit** and 8-byte aligned.
+* They are supported on **RC** QPs only.
+* The target MR must be registered with `IBV_ACCESS_REMOTE_ATOMIC`.
+* The operation **returns the previous value** to the requester, so it is a
+  request/response exchange, not fire-and-forget.
+* Support is per-NIC; check `atomic_cap` in `ibv_devinfo -v`.
+
 Why?
 
 Distributed systems need synchronization.
@@ -5910,7 +5960,7 @@ On the wire, the RNIC converts that operation into packets:
 +----------------+
 | UDP Header     |
 +----------------+
-| RDMA Header    |
+| BTH (+ ext)    |
 +----------------+
 | Payload        |
 +----------------+
@@ -8563,7 +8613,8 @@ Use:
 Inline SEND
 ```
 
-No DMA required.
+No payload DMA read: the data rides inside the WQE, but the NIC still fetches the
+WQE and you still ring the doorbell. *(See Errata.)*
 
 ---
 
@@ -9049,3 +9100,36 @@ For the next weekend, I would start with:
 That will tie together QP, MR, CQ, verbs, and RoCE into one complete flow.
 
 ----------------------------------------------------------------------------------------
+
+## Errata & Verification Notes
+
+> **Status:** review draft. These notes flag known corrections and items that still need verification before the team treats this document as authoritative. This file was assembled in part from AI-generated explanations. The "Current text / claim" column quotes the **original** wording; the body has already been updated where the status says **Fixed in body**. Rows marked **Needs verification** are open questions for the team, fabric, or target hardware.
+>
+> Line references are to the **pre-errata** body text and may shift as edits are applied.
+
+| Location | Current text / claim | Correction or verification needed | Status |
+|---|---|---|---|
+| Line 3–4 | "without involving either CPU/OS or cache" | RDMA bypasses the remote CPU and the OS network stack on the data path. It does **not** bypass memory, PCIe, or cache coherency. DMA is cache-coherent on modern platforms; DDIO/Data Direct I/O may even place data in LLC. Replace "CPU/OS or cache" with "remote CPU or the OS network stack on the data path." | Fixed in body |
+| Line 11–13 | "Zero-Copy: ... eliminating intermediate copying steps" | "Zero-copy" here means no software copies through kernel/socket buffers. The sender's NIC still reads payload from RAM via DMA unless the send is inlined; data still traverses PCIe and the network. Reword to avoid implying "no copies at all." | Fixed in body |
+| Line 730–743 | RoCEv2 packet shows "IB Transport Header / RDMA Header / CRC" | There is no separate generic "RDMA header." The correct RoCEv2 layout is: `Eth │ IP │ UDP(dport 4791) │ BTH │ RETH/ImmDt/AETH/... │ payload │ ICRC │ Eth FCS`. BTH is the Base Transport Header; RETH/ImmDt/etc. are extended transport headers present only for specific opcodes. ICRC is a 32-bit invariant CRC over IB headers/payload; Ethernet FCS is separate and often stripped by NIC. | Fixed in body |
+| Line 1637–1640 | PSN mismatch "RNIC knows something is wrong" | For RC, an out-of-order/lost packet is a sequence error that causes a NAK/retry (go-back-N behavior), not a silent discard. The section should also mention RNR NAK, transport timeout, and retry-counter exhaustion driving the QP to ERROR. | Fixed in body; verify RC retry behavior on target NIC |
+| Line 1829 | "The RNIC does not change QP states automatically" | Too absolute. The application (or `rdma_cm`) drives RESET→INIT→RTR→RTS. The NIC *does* transition a QP to ERROR automatically on fatal transport errors. When using `rdma_cm`, state transitions are driven below the app, not by manual `ibv_modify_qp()` calls alone. | Fixed in body |
+| Line 2388 | CM timeline shows INIT before address resolution | With `rdma_cm`, the usual order is create QP/ID → `rdma_resolve_addr` → `rdma_resolve_route` → INIT → RTR → RTS/connect flow. The diagram should be checked against the actual API being used. | Fixed in body; verify API order |
+| Line 4430–4515 | Type 1 / Type 2 Memory Windows | Type 1 MW is bound by the local node. Type 2 MW allows remote bind/invalidate over RC, but **Type 2 support is vendor-dependent and often absent**; some NICs do not support MWs at all. Do not design around MWs before checking `ibv_devinfo`/vendor capabilities for the target smartNIC. | Fixed in body; verify hardware support |
+| Line 5478–5527 | RDMA atomic operations | Missing constraints: atomics are 64-bit, 8-byte aligned, RC-only, require `IBV_ACCESS_REMOTE_ATOMIC`, return the previous value to the requester, and are vendor-capability dependent (`atomic_cap` in `ibv_devinfo -v`). | Fixed in body; verify hardware support |
+| Line 579, 1305 | MR table "inside driver/hardware"; doorbell "PCIe register write" | Directionally right, but imprecise. MR translation/protection lives in NIC translation tables (e.g., mlx5 MTT/MPT) programmed by the driver. Doorbell is a write to a NIC user-access register over PCIe (BlueFlame/DDM on Mellanox/NVIDIA). Confirm terminology for the target smartNIC. | Fixed in body; verify terminology |
+| Line 8565 | Inline SEND: "No DMA required" | Inline avoids the payload DMA read from local memory, but the NIC still fetches the WQE and the CPU still rings the doorbell. "No payload DMA read" is more accurate than "No DMA required." | Fixed in body |
+| General | "FastEthernet/smartNIC" target | IEEE "Fast Ethernet" is 100 Mbps. RDMA/RoCE deployments are typically 10/25/50/100/200/400GbE+ or InfiniBand. The team should confirm whether "FastEthernet" is a product name or the actual link speed, because this changes fabric, performance, and feasibility assumptions. | Needs verification |
+| General | RoCEv2 fabric requirements | The document mentions lossless Ethernet but should be verified against the target deployment: PFC watchdog/pause storms, ECN/DCQCN thresholds, DSCP/PCP mapping, MTU consistency, and ECMP UDP source-port entropy. These are operationally critical for RoCEv2. | Needs verification |
+| General | SmartNIC/DPU ownership model | The notes assume host RNIC verbs. For a smartNIC/DPU, confirm: where QPs/MRs live (host vs DPU cores), memory ownership/coherence, SR-IOV VF RDMA, representors/eSwitch offload, PCIe P2P/peer memory, and vendor SDK (DOCA/vendor equivalent). | Needs verification |
+| General | Security model | PD provides local isolation, not network authentication/encryption. rkey is a capability; treat it as sensitive. RoCE has no built-in link encryption — verify whether MACsec/IPsec, VLAN/VRF isolation, or physical isolation is required. | Needs verification |
+
+### Verification checklist for the team
+
+- [ ] Confirm target transport: InfiniBand, RoCEv1, RoCEv2, or iWARP.
+- [ ] Confirm target link speed and whether "FastEthernet" is a product name or IEEE 100 Mbps.
+- [ ] Confirm NIC capabilities with `ibv_devinfo -v`: QP types, atomics, MW support, max QPs/MRs/CQEs/SQEs/RQEs/SGEs, inline threshold, ODP, SRQ/XRC.
+- [ ] Confirm firmware/driver/rdma-core/kernel/switch OS version matrix.
+- [ ] Validate RoCEv2 fabric config: MTU, PFC, ECN/DCQCN, DSCP/PCP, ECMP hashing.
+- [ ] Validate memory model on smartNIC: host RAM, NIC RAM, peer memory, DMA coherence, registration rules.
+- [ ] Run `rdma_rxe` or `siw` for software-only CI, and hardware-in-loop tests on target NIC.
