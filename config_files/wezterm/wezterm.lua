@@ -21,7 +21,6 @@ config.enable_scroll_bar = true
 config.audible_bell = "Disabled"
 config.initial_cols = 162
 config.initial_rows = 45
-config.adjust_window_size_when_changing_font_size = false
 -- Weight: `"Thin, ExtraLight,Light,DemiLight,Book,Regular,Medium,DemiBold,Bold,ExtraBold,Black,ExtraBlack"
 -- stretch:
 -- "UltraCondensed,ExtraCondensed, Condensed,SemiCondensed, Normal, SemiExpanded, Expanded,ExtraExpanded"`
@@ -40,8 +39,9 @@ config.adjust_window_size_when_changing_font_size = false
 -- config.font = wezterm.font("LiberationMono", { weight = "Regular" })
 -- config.font = wezterm.font("UbuntuMono NFM", { weight = "Regular", stretch = "Normal", style = "Normal" })
 --config.font = wezterm.font("JetBrains Mono", { weight = "DemiBold", stretch = "Normal", style = "Normal" })
-config.font = wezterm.font("JetBrains Mono", { weight = 549, stretch = "Normal", style = "Normal" })
--- config.font = wezterm.font("JetBrains Mono", { weight = 450, stretch = "Normal", style = "Normal" })
+-- config.font = wezterm.font("JetBrains Mono", { weight = 549, stretch = "Normal", style = "Normal" })
+-- config.font = wezterm.font("JetBrains Mono", { weight = "ExtraLight", stretch = "Normal", style = "Normal" })
+-- config.font = wezterm.font("JetBrains Mono", { weight = 459, stretch = "Normal", style = "Normal" })
 -- config.font = wezterm.font("JetBrains Mono", { weight = 549, stretch = "SemiCondensed", style = "Normal" }) -- (AKA: JetBrains Mono Medium) <built-in>, BuiltIn
 --config.font = wezterm.font("IBM Plex Mono", { weight = 450, stretch = "Normal", style = "Normal" })
 --config.font = wezterm.font("FiraCode Nerd Font Mono", { weight = "Regular", stretch = "Normal", style = "Normal" })
@@ -58,31 +58,30 @@ config.font = wezterm.font("JetBrains Mono", { weight = 549, stretch = "Normal",
 -- config.font = wezterm.font("FuraMono Nerd Font", { weight = 450, stretch = "Normal", style = "Oblique" })
 -- config.font = wezterm.font("FuraMono Nerd Font", { weight = 450, stretch = "Normal", style = "Normal" })
 --config.font = wezterm.font("DaddyTimeMono Nerd Font", { weight = "Regular", stretch = "Condensed", style = "Normal" })
---config.font =wezterm.font("DaddyTimeMono Nerd Font Mono",{weight="Regular",stretch="Condensed",style="Normal"})
+-- config.font =wezterm.font("DaddyTimeMono Nerd Font Mono",{weight="Regular",stretch="Condensed",style="Normal"})
 --config.font =wezterm.font("DaddyTimeMono Nerd Font Propo", { weight = "Regular", stretch = "Condensed", style = "Normal" })
---config.font=wezterm.font("ComicShannsMono Nerd Font Propo", { weight = "Regular", stretch = "Normal", style = "Normal" })
+config.font=wezterm.font("ComicShannsMono Nerd Font Propo", { weight = "Regular", stretch = "Normal", style = "Normal" })
 -- config.font = wezterm.font("SpaceMono Nerd Font", { weight = "Regular", stretch = "Normal", style = "Normal" })
 -- config.font = wezterm.font("SpaceMono Nerd Font Mono", { weight = "Regular", stretch = "Condensed", style = "Normal" })
 -- config.font = wezterm.font("CodeNewRoman Nerd Font", { weight = "Regular", stretch = "Normal", style = "Normal" })
 -- config.font = wezterm.font("CodeNewRoman Nerd Font", { weight = 549, stretch = "Normal", style = "Normal" })
 -- config.font = wezterm.font("DejaVu Sans Mono", { weight = "Book", stretch = "SemiCondensed", style = "Normal" })
--- wezterm.font("Hack", {weight="Regular", stretch="Normal", style="Normal"}) -- /home/daybreak/.fonts/Hack-Regular.ttf, FontConfig
--- wezterm.font("Hack", {weight="Regular", stretch="Normal", style="Italic"}) -- /home/daybreak/.fonts/Hack-Italic.ttf, FontConfig
--- wezterm.font("Iosevka SS14", {weight="Medium", stretch="Expanded", style="Normal"}) -- /usr/share/fonts/iosevka-ss14-fonts/IosevkaSS14-ExtendedMedium.ttf, FontConfig
--- wezterm.font("Iosevka SS14", {weight="Medium", stretch="Expanded", style="Oblique"})
--- wezterm.font("Iosevka SS14", {weight="Medium", stretch="Normal", style="Oblique"})
-wezterm.font("Iosevka SS14", {weight="Regular", stretch="Normal", style="Normal"})
 
-config.font = wezterm.font_with_fallback {
-    "ComicShannsMono Nerd Font Mono",
-    'JetBrains Mono', -- Primary font
-    'Noto Color Emoji', -- Fallback for emojis
-    'Symbols Nerd Font', -- Fallback for Nerd Font symbols
-  }
-config.font_size = 12.06
--- ligatures renders fonts to merge but while editing source code this can get confusing 
--- to disable ligatures un comment the below line
-config.harfbuzz_features = { 'calt=0' } -- this disabled ligatures ( that is ! = becomes != and = > becomes =>  )
+
+-- This increases color saturation by 50%
+config.foreground_text_hsb = {
+  hue = 1.0,
+  saturation = 1.0,
+  brightness = 1.8,
+}
+-- config.bold_brightens_ansi_colors = "BrightAndBold"
+
+-- Forces WezTerm to brighten text colors if they fall below a contrast ratio.
+-- 4.5 satisfies standard WCAG AA guidelines. Try 5.0 or 6.0 for extra brightness.
+config.text_min_contrast_ratio = 4.5
+
+
+config.font_size = 12.0
 config.line_height = 1.0
 config.use_fancy_tab_bar = true
 -- config.use_fancy_tab_bar = false
@@ -99,7 +98,7 @@ front_end = "WebGpu" -- OpenGL , WebGpu, Software
 -- config.color_scheme = "AdventureTime"
 -- config.color_scheme = "Gruber (base16)"
 -- config.color_scheme = "Gruvbox Dark (Gogh)"
-----config.color_scheme = "Gruvbox dark, hard (base16)"
+--config.color_scheme = "Gruvbox dark, hard (base16)"
 -- config.color_scheme = 'Gruvbox dark, soft (base16)'
 -- config.color_scheme = "GruvboxDark"
 -- config.color_scheme = "GruvboxDarkHard"
@@ -109,7 +108,6 @@ front_end = "WebGpu" -- OpenGL , WebGpu, Software
 -- config.color_scheme = "Kasugano (terminal.sexy)"
 -- config.color_scheme = "Kanagawa Dragon (Gogh)"
 -- config.color_scheme = "Kanagawa (Gogh)"
--- config.color_scheme = "Kanagawa Dragon (Gogh)"
 -- config.color_scheme = "Kolorit"
 -- config.color_scheme = "One Half Black (Gogh)"
 -- config.color_scheme = "VisiBone (terminal.sexy)"
@@ -137,10 +135,19 @@ local light_themes = {
   { label = "Everforest Light Hard (Gogh)", id = "Everforest Light Hard (Gogh)" },
   { label = "Everforest Dark Hard (Gogh)", id = "Everforest Dark Hard (Gogh)" },
   { label = "Catppuccin Latte",      id = "Catppuccin Latte" },
+  { label = "Tokyo Night Moon",       id = "tokyonight_moon" },
   { label = "Tokyo Night Day",       id = "Tokyo Night Day" },
   { label = "Gruvbox Light Hard",    id = "Gruvbox Light Hard" },
   { label = "Zenbones Light",        id = "zenbones" },
   { label = "Night Owl (Gogh)",      id = "Night Owl (Gogh)" },
+  { label = "Sweet Eliverlara (Gogh)", id = "Sweet Eliverlara (Gogh)" },
+  { label = "Sweet Terminal (Gogh)", id = "Sweet Terminal (Gogh)" },
+  { label = "cyberpunk", id = "cyberpunk" },
+  { label = "Gigavolt (base16)", id = "Gigavolt (base16)" },
+  { label = "Bamboo Multiplex", id = "Bamboo Multiplex" },
+  { label = "Papercolor Light (Gogh)", id = "Papercolor Light (Gogh)" },
+  { label = "rose-pine-dawn", id = "rose-pine-dawn" },
+  { label = "Alabaster", id = "Alabaster" },
 }
 
 -- local key_tables = {
@@ -192,6 +199,15 @@ config.keys = {
 		mods = "CTRL|SHIFT",
 		key = ")",
 		action = wezterm.action.SplitVertical({ domain = "CurrentPaneDomain" }),
+	},
+	{
+		-- mods = "LEADER",
+		mods = "CTRL|SHIFT|ALT",
+		key = ")",
+        action = wezterm.action.SplitPane {
+            direction = "Left",
+            size = { Percent = 50 },
+        },
 	},
 	{
 		-- mods = "LEADER",
@@ -293,7 +309,7 @@ wezterm.on("format-tab-title", function(tab)
 	local is_zoomed = tab.active_pane.is_zoomed
 	local is_active_tab = tab.is_active
 	--local act_title = string.format("** ▶ %d", tab_index) -- or "* %d", or "[%d]", or "**%d**"
-	local act_title = is_active_tab and string.format("  ▶  ") or ""
+	local act_title = is_active_tab and string.format(" ▶ ") or ""
 
 	local zoomed_fg = "#ffffff"
 	local zoomed_bg = "#d75f5f"
@@ -312,7 +328,7 @@ wezterm.on("format-tab-title", function(tab)
 		-- { Text = string.format("Tab %d", tab.tab_index + 1) },
 		--{ Text = string.format("✨ %d ❯❯ ", tab.tab_index + 1) },
 		-- { Text = string.format("%d   %s", tab.tab_index + 1, prefix) },
-		{ Text = string.format(" %s : %s : %d", prefix, act_title, tab.tab_index + 1) },
+		{ Text = string.format("%s %s  %d", prefix, act_title, tab.tab_index + 1) },
 		-- { Text = string.format("⎇ %d: %s", tab.tab_index + 1, pane.title) },
 	}
 end)
