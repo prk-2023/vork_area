@@ -1,0 +1,55 @@
+FROM docker.io/library/debian:testing-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates git build-essential pkg-config libssl-dev \
+      curl tar unzip gzip ripgrep less \
+      vim-tiny jq tree file procps htop make cmake clang lld \
+      python3 python3-pip sqlite3 libsqlite3-dev zip wget fd-find \
+      gdb strace protobuf-compiler openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+
+# Optional: corporate CA (place corp-ca.crt next to this file)
+# COPY corp-ca.crt /usr/local/share/ca-certificates/corp-ca.crt
+# RUN update-ca-certificates
+
+# 1. Install Bun into /usr/local/bun and symlink into /usr/local/bin
+# (Required because run-agent.sh overrides PATH to /rustup/...:/usr/local/bin:/usr/bin:/bin)
+ENV BUN_INSTALL=/usr/local/bun
+RUN curl -fsSL https://bun.sh/install | bash \
+    && ln -sf /usr/local/bun/bin/bun /usr/local/bin/bun \
+    && ln -sf /usr/local/bun/bin/bunx /usr/local/bin/bunx
+
+# 2. Install OpenCode v2.6.x & verify Rune Wasm bundle
+ARG OPENCODE_VERSION=2.6.1
+ARG INSTALLER_SHA256=
+RUN set -eux; \
+    curl -fsSL https://opencode.ai/v2/install -o /tmp/opencode-install.sh; \
+    if [ -n "${INSTALLER_SHA256}" ]; then \
+      echo "${INSTALLER_SHA256}  /tmp/opencode-install.sh" | sha256sum -c -; \
+    fi; \
+    bash /tmp/opencode-install.sh --version "${OPENCODE_VERSION}" --no-modify-path; \
+    install -m 0755 /root/.opencode/bin/opencode /usr/local/bin/opencode; \
+    ln -sf /usr/local/bin/opencode /usr/local/bin/opencode2; \
+    rm -rf /root/.opencode /root/.cache /tmp/opencode-install.sh; \
+    opencode --version; \
+    grep -aoq "app_bg.wasm" /usr/local/bin/opencode
+
+# 3. Pre-populate /home/agent (including /swarm) so Podman copies it into the
+# 'agent-home' named volume on first run, writable by any --userns=keep-id UID.
+ENV OPENCODE_DISABLE_AUTOUPDATE=1 \
+    HOME=/home/agent \
+    XDG_CONFIG_HOME=/home/agent/.config \
+    XDG_DATA_HOME=/home/agent/.local/share \
+    BUN_INSTALL_CACHE_DIR=/tmp/.bun-cache \
+    RUSTUP_HOME=/rustup \
+    CARGO_HOME=/cargo \
+    CARGO_TARGET_DIR=/target \
+    PATH=/cargo/bin:/usr/local/bin:/usr/bin:/bin
+
+RUN mkdir -p /home/agent/.config/opencode /home/agent/.local/share/opencode /work \
+    && bunx opencode-swarm install \
+    && rm -rf /tmp/.bun-cache \
+    && chmod -R a+rwX /home/agent
+
+WORKDIR /work
+
