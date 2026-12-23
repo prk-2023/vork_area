@@ -39,7 +39,7 @@ mkdir -p "$HOME/.cargo/registry" "$HOME/.cargo/git"
 if [ -n "${REBUILD:-}" ] || ! podman image exists "$IMG"; then
   podman build --pull=always \
     --build-arg OPENCODE_VERSION="$OPENCODE_VERSION" \
-    -t "$IMG" -f "$HERE/Containerfile" "$HERE"
+    -t "$IMG" -f "$HERE/ContainerfileRust" "$HERE"
 fi
 
 # Forward port 4096 to localhost only if PORT is set or `serve` is invoked.
@@ -63,6 +63,7 @@ exec podman run --rm -it \
   -v "$HOME/.cargo/git:/cargo/git:O" \
   -v agent-target:/target \
   -v agent-home:/home/agent \
+  -v "$HERE/rtk-opencode.ts:/home/agent/.config/opencode/plugins/rtk.ts:ro" \
   -e RUSTUP_TOOLCHAIN="$TOOLCHAIN" \
   -e BUN_INSTALL_CACHE_DIR=/tmp/.bun-cache \
   -e PATH="/rustup/toolchains/$TOOLCHAIN/bin:/usr/local/bin:/usr/bin:/bin" \

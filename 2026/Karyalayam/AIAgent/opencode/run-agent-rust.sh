@@ -54,6 +54,7 @@ exec podman run --rm -it \
   -v "$HOME/.cargo/git:/cargo/git:O" \
   -v agent-target:/target \
   -v agent-home-rust:/home/agent \
+  -v "$HERE/rtk-opencode.ts:/home/agent/.config/opencode/plugins/rtk.ts:ro" \
   -e RUSTUP_TOOLCHAIN="$TOOLCHAIN" \
   -e PATH="/rustup/toolchains/$TOOLCHAIN/bin:/usr/local/bin:/usr/bin:/bin" \
   -e ANTHROPIC_API_KEY -e OPENAI_API_KEY -e OPENROUTER_API_KEY \
